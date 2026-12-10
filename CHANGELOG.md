@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0] - 2026-12-10
+
+### Changed
+
+- **Auto-detected versions are resolved by the shim** instead of being pinned into the shell session. Child processes, scripts and non-interactive shells now run the PHP version for their own working directory, not the one from the last directory you `cd`'d into
+- Only an explicit `phm use <version>` pins a version for the current shell (and updates the stable default alias)
+- `phm env` no longer links a version at startup; `php` goes through the shim until you pin one
+- `composer.json` `config.platform.php` now takes priority over `require.php` and selects that exact minor version
+
+### Added
+
+- `phm current` and `phm which` work without `eval "$(phm env)"` and report what the shim resolves for the current directory
+- The shim falls back to the highest installed PHP when no `.php-version`, `composer.json` or default is found
+
 ## [0.2.5] - 2026-05-29
 
 ### Added
