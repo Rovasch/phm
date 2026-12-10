@@ -1,8 +1,9 @@
+use crate::discover::PhpInstallation;
 use crate::multishell::PHP_BINARIES;
 use crate::{composer, config, discover};
 use crate::version::{PhpVersion, VersionConstraint};
 use anyhow::{Context, Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn shim_dir() -> Result<PathBuf> {
     let home = dirs::home_dir().context("could not determine home directory")?;
@@ -55,30 +56,52 @@ pub fn remove_shims() -> Result<()> {
     Ok(())
 }
 
+/// Determine the version constraint for a directory: an explicit
+/// `.php-version`/composer.json requirement, else the configured default, else
+/// the highest installed version. Returns `None` only when nothing is installed.
+pub fn detect_constraint(cwd: &Path) -> Result<Option<VersionConstraint>> {
+    if let Some(c) = composer::find_version(cwd)? {
+        return Ok(Some(c));
+    }
+    if let Some(ver_str) = config::get_default()? {
+        let v = PhpVersion::parse(&ver_str)
+            .ok_or_else(|| anyhow::anyhow!("invalid default version: {}", ver_str))?;
+        return Ok(Some(VersionConstraint::exact(v)));
+    }
+    Ok(discover::discover_versions()?
+        .last()
+        .map(|i| VersionConstraint::exact(i.version)))
+}
+
+/// Resolve the PHP installation the shim would use for a directory, or `None`
+/// if nothing is detected or no installed version satisfies the constraint.
+/// Shared by `phm current` / `phm which` so they report what `php` will run.
+pub fn resolve_for_cwd(cwd: &Path) -> Result<Option<PhpInstallation>> {
+    let constraint = match detect_constraint(cwd)? {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    let installations = discover::discover_versions()?;
+    let versions: Vec<PhpVersion> = installations.iter().map(|i| i.version).collect();
+    Ok(constraint
+        .resolve(&versions)
+        .and_then(|v| installations.into_iter().find(|i| i.version == v)))
+}
+
 pub fn exec_shim(binary_name: &str, args: &[String]) -> Result<()> {
     let cwd = std::env::current_dir()?;
 
-    let constraint = match composer::find_version(&cwd)? {
-        Some(c) => c,
-        None => match config::get_default()? {
-            Some(ver_str) => {
-                let v = PhpVersion::parse(&ver_str)
-                    .ok_or_else(|| anyhow::anyhow!("invalid default version: {}", ver_str))?;
-                VersionConstraint::exact(v)
-            }
-            None => bail!(
-                "no PHP version detected for {}.\n\
-                 Add .php-version, composer.json require.php, or run: phm default <version>",
-                cwd.display()
-            ),
-        },
-    };
+    let constraint = detect_constraint(&cwd)?
+        .ok_or_else(|| anyhow::anyhow!("no PHP versions installed. Run: phm install <version>"))?;
 
     let installations = discover::discover_versions()?;
     let versions: Vec<PhpVersion> = installations.iter().map(|i| i.version).collect();
-    let resolved = constraint
-        .resolve(&versions)
-        .ok_or_else(|| anyhow::anyhow!("no installed PHP satisfies constraint for {}", constraint.target()))?;
+    let resolved = constraint.resolve(&versions).ok_or_else(|| {
+        anyhow::anyhow!(
+            "no installed PHP satisfies constraint for {}",
+            constraint.target()
+        )
+    })?;
 
     let installation = installations.iter().find(|i| i.version == resolved).unwrap();
     let real_binary = installation.bin_dir.join(binary_name);

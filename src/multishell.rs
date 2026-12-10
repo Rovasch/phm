@@ -27,7 +27,7 @@ pub fn default_alias_path() -> Result<PathBuf> {
 }
 
 /// Update the stable default alias to point to the given installation.
-/// Called by `phm env`, `phm use`, and `phm default` so the alias stays current.
+/// Called by an explicit `phm use <ver>` and `phm default` so the alias stays current.
 pub fn update_default_alias(installation: &PhpInstallation) -> Result<()> {
     let alias_path = default_alias_path()?;
     link_version(&alias_path, installation)

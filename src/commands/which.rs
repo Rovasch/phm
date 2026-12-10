@@ -1,22 +1,22 @@
-use crate::multishell;
+use crate::shim;
 use anyhow::Result;
 
 pub fn run() -> Result<()> {
-    let ms_path = std::env::var("PHM_MULTISHELL_PATH")
-        .map_err(|_| anyhow::anyhow!("PHM_MULTISHELL_PATH not set. Run: eval \"$(phm env)\""))?;
-
-    let php_path = std::path::PathBuf::from(&ms_path).join("bin/php");
-
-    if php_path.exists() {
-        // Resolve the symlink to show the actual binary
-        let resolved = std::fs::read_link(&php_path).unwrap_or(php_path);
-        println!("{}", resolved.display());
-    } else {
-        let version = multishell::read_current(&std::path::PathBuf::from(&ms_path));
-        match version {
-            Some(v) => eprintln!("PHP {} is linked but binary not found", v),
-            None => eprintln!("No PHP version active"),
+    // Pinned: the multishell holds a symlink to the active binary.
+    if let Ok(ms_path) = std::env::var("PHM_MULTISHELL_PATH") {
+        let php_path = std::path::PathBuf::from(&ms_path).join("bin/php");
+        if php_path.exists() {
+            let resolved = std::fs::read_link(&php_path).unwrap_or(php_path);
+            println!("{}", resolved.display());
+            return Ok(());
         }
+    }
+
+    // Otherwise report the binary the shim resolves for the current directory.
+    let cwd = std::env::current_dir()?;
+    match shim::resolve_for_cwd(&cwd)? {
+        Some(inst) => println!("{}", inst.bin_dir.join("php").display()),
+        None => eprintln!("No PHP version active"),
     }
 
     Ok(())

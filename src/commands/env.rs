@@ -1,46 +1,19 @@
-use crate::config;
-use crate::discover;
 use crate::multishell;
 use crate::shell::ShellKind;
 use crate::shim;
-use crate::version::PhpVersion;
 use anyhow::Result;
 
 pub fn run(shell: ShellKind, use_on_cd: bool, silent: bool) -> Result<()> {
     // Get the parent shell's PID
     let ppid = std::os::unix::process::parent_id();
 
-    // Create a multishell directory for this shell session
+    // Create an empty multishell directory for this shell session. It stays
+    // empty until an explicit `phm use <ver>` pins a version; until then `php`
+    // falls through to the shim, which resolves per-repo from the cwd. This is
+    // what lets child processes and non-interactive shells auto-detect.
     let ms_path = multishell::create_multishell(ppid)?;
 
-    // Get default version and link it
-    let installations = discover::discover_versions()?;
-
-    if installations.is_empty() {
-        eprintln!("phm: no PHP versions found. Install one with: brew install php@8.2");
-    } else {
-        // Determine which version to link
-        let default_ver = config::get_default()?;
-        let installation = if let Some(ref ver_str) = default_ver {
-            if let Some(ver) = PhpVersion::parse(ver_str) {
-                installations.iter().find(|i| i.version == ver)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        // Fall back to the highest installed version
-        let installation = match installation.or_else(|| installations.last()) {
-            Some(inst) => inst,
-            None => anyhow::bail!("no PHP versions found"),
-        };
-        multishell::link_version(&ms_path, installation)?;
-        multishell::update_default_alias(installation)?;
-    }
-
-    // Clean up stale multishell directories
+    // Clean up stale multishell directories from dead shells
     multishell::cleanup_stale();
 
     // Ensure shims are up-to-date (non-fatal)
