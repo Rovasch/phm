@@ -117,7 +117,11 @@ pub fn run() -> Result<()> {
     // Check: shim setup
     match shim::shim_bin_dir() {
         Ok(shim_bin) if shim_bin.join("php").is_symlink() => {
-            println!("{} Shims active in {}", "✓".hex("#777BB3"), shim_bin.display());
+            println!(
+                "{} Shims active in {}",
+                "✓".hex("#777BB3"),
+                shim_bin.display()
+            );
 
             if !path.contains(&shim_bin.display().to_string()) {
                 println!("{} Shim directory not in PATH", "!".yellow());

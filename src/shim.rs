@@ -1,7 +1,7 @@
 use crate::discover::PhpInstallation;
 use crate::multishell::PHP_BINARIES;
-use crate::{composer, config, discover};
 use crate::version::{PhpVersion, VersionConstraint};
+use crate::{composer, config, discover};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -34,14 +34,12 @@ pub fn ensure_shims() -> Result<()> {
     let bin_dir = shim_bin_dir()?;
     let php_shim = bin_dir.join("php");
 
-    if php_shim.is_symlink() {
-        if let Ok(target) = std::fs::read_link(&php_shim) {
-            if let Ok(our_binary) = find_phm_binary() {
-                if target == our_binary {
-                    return Ok(());
-                }
-            }
-        }
+    if php_shim.is_symlink()
+        && let Ok(target) = std::fs::read_link(&php_shim)
+        && let Ok(our_binary) = find_phm_binary()
+        && target == our_binary
+    {
+        return Ok(());
     }
 
     create_shims()?;
@@ -103,7 +101,10 @@ pub fn exec_shim(binary_name: &str, args: &[String]) -> Result<()> {
         )
     })?;
 
-    let installation = installations.iter().find(|i| i.version == resolved).unwrap();
+    let installation = installations
+        .iter()
+        .find(|i| i.version == resolved)
+        .unwrap();
     let real_binary = installation.bin_dir.join(binary_name);
 
     if !real_binary.exists() {
@@ -116,9 +117,7 @@ pub fn exec_shim(binary_name: &str, args: &[String]) -> Result<()> {
     }
 
     use std::os::unix::process::CommandExt;
-    let err = std::process::Command::new(&real_binary)
-        .args(args)
-        .exec();
+    let err = std::process::Command::new(&real_binary).args(args).exec();
 
     Err(err.into())
 }
@@ -129,12 +128,16 @@ pub fn inject_zshenv() -> Result<bool> {
     let home = dirs::home_dir().context("could not determine home directory")?;
     let zshenv = home.join(".zshenv");
     let bin_dir = shim_bin_dir()?;
-    let line = format!("export PATH=\"{}:$PATH\" {}", bin_dir.display(), ZSHENV_MARKER);
+    let line = format!(
+        "export PATH=\"{}:$PATH\" {}",
+        bin_dir.display(),
+        ZSHENV_MARKER
+    );
 
-    if let Ok(content) = std::fs::read_to_string(&zshenv) {
-        if content.contains(ZSHENV_MARKER) {
-            return Ok(false);
-        }
+    if let Ok(content) = std::fs::read_to_string(&zshenv)
+        && content.contains(ZSHENV_MARKER)
+    {
+        return Ok(false);
     }
 
     use std::io::Write;
@@ -172,15 +175,12 @@ pub fn remove_zshenv() -> Result<bool> {
 }
 
 fn find_phm_binary() -> Result<PathBuf> {
-    if let Ok(output) = std::process::Command::new("which")
-        .arg("phm")
-        .output()
+    if let Ok(output) = std::process::Command::new("which").arg("phm").output()
+        && output.status.success()
     {
-        if output.status.success() {
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !path.is_empty() {
-                return Ok(PathBuf::from(path));
-            }
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !path.is_empty() {
+            return Ok(PathBuf::from(path));
         }
     }
 

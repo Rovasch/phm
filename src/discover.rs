@@ -89,7 +89,7 @@ pub fn discover_versions() -> Result<Vec<PhpInstallation>> {
     // Deduplicate: if both php@X.Y and bare php resolve to the same version, keep php@X.Y
     deduplicate(&mut installations);
 
-    installations.sort_by(|a, b| a.version.cmp(&b.version));
+    installations.sort_by_key(|a| a.version);
     Ok(installations)
 }
 

@@ -13,24 +13,12 @@ pub fn run(action: ShimAction) -> Result<()> {
             );
 
             match shim::inject_zshenv() {
-                Ok(true) => println!(
-                    "Added shim PATH to {}",
-                    "~/.zshenv".bold()
-                ),
-                Ok(false) => println!(
-                    "Shim PATH already in {}",
-                    "~/.zshenv".bold()
-                ),
+                Ok(true) => println!("Added shim PATH to {}", "~/.zshenv".bold()),
+                Ok(false) => println!("Shim PATH already in {}", "~/.zshenv".bold()),
                 Err(e) => {
                     eprintln!("phm: warning: could not update ~/.zshenv: {}", e);
-                    println!(
-                        "Add manually to {}:",
-                        "~/.zshenv".bold()
-                    );
-                    println!(
-                        "  export PATH=\"{}:$PATH\"",
-                        path.display()
-                    );
+                    println!("Add manually to {}:", "~/.zshenv".bold());
+                    println!("  export PATH=\"{}:$PATH\"", path.display());
                 }
             }
         }
