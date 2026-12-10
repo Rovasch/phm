@@ -7,10 +7,16 @@ use std::path::Path;
 #[derive(Deserialize)]
 struct ComposerJson {
     require: Option<HashMap<String, String>>,
+    config: Option<ComposerConfig>,
 }
 
-/// Walk up from `start_dir` looking for .php-version or composer.json with require.php.
-/// .php-version takes priority over composer.json at the same directory level.
+#[derive(Deserialize)]
+struct ComposerConfig {
+    platform: Option<HashMap<String, serde_json::Value>>,
+}
+
+/// Walk up from `start_dir` looking for .php-version or composer.json.
+/// Per directory: .php-version, then config.platform.php, then require.php.
 pub fn find_version(start_dir: &Path) -> Result<Option<VersionConstraint>> {
     let mut current = start_dir.to_path_buf();
 
@@ -42,17 +48,47 @@ pub fn find_version(start_dir: &Path) -> Result<Option<VersionConstraint>> {
 }
 
 fn parse_composer_json(path: &Path) -> Result<Option<VersionConstraint>> {
-    let content = std::fs::read_to_string(path)?;
-    let composer: ComposerJson = match serde_json::from_str(&content) {
-        Ok(c) => c,
-        Err(_) => return Ok(None),
-    };
+    Ok(constraint_from_composer(&std::fs::read_to_string(path)?))
+}
 
-    if let Some(require) = composer.require
-        && let Some(php_constraint) = require.get("php")
-    {
-        return Ok(VersionConstraint::from_constraint(php_constraint));
+// config.platform.php is the version the lockfile was resolved against, so it
+// pins an exact minor; require.php is only the supported range.
+fn constraint_from_composer(content: &str) -> Option<VersionConstraint> {
+    let composer: ComposerJson = serde_json::from_str(content).ok()?;
+
+    let platform = composer
+        .config
+        .and_then(|c| c.platform)
+        .and_then(|p| p.get("php")?.as_str().and_then(PhpVersion::parse));
+    if let Some(v) = platform {
+        return Some(VersionConstraint::exact(v));
     }
 
-    Ok(None)
+    VersionConstraint::from_constraint(composer.require?.get("php")?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resolve(json: &str) -> Option<PhpVersion> {
+        let installed = [PhpVersion::new(8, 4), PhpVersion::new(8, 6)];
+        constraint_from_composer(json)?.resolve(&installed)
+    }
+
+    #[test]
+    fn platform_php_wins_over_require_and_is_exact() {
+        let json = r#"{"require":{"php":">=8.5"},"config":{"platform":{"php":"8.5.3"}}}"#;
+        assert_eq!(
+            constraint_from_composer(json).unwrap().target(),
+            PhpVersion::new(8, 5)
+        );
+        assert_eq!(resolve(json), None);
+    }
+
+    #[test]
+    fn require_php_used_without_platform() {
+        let json = r#"{"require":{"php":">=8.5"},"config":{"platform":{"ext-intl":"1.0"}}}"#;
+        assert_eq!(resolve(json), Some(PhpVersion::new(8, 6)));
+    }
 }
