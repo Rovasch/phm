@@ -87,6 +87,26 @@ pub fn resolve_for_cwd(cwd: &Path) -> Result<Option<PhpInstallation>> {
 }
 
 pub fn exec_shim(binary_name: &str, args: &[String]) -> Result<()> {
+    let real_binary = match pinned_binary(std::env::var_os("PHM_MULTISHELL_PATH"), binary_name) {
+        Some(path) => path,
+        None => resolve_binary(binary_name)?,
+    };
+
+    use std::os::unix::process::CommandExt;
+    let err = std::process::Command::new(&real_binary).args(args).exec();
+
+    Err(err.into())
+}
+
+/// The binary an explicit `phm use <ver>` pinned for this shell, if any. A pin
+/// made mid-session leaves zsh/bash with `php` hashed to the shim, so the shim
+/// must honour the pin itself. A broken pin link falls through to resolution.
+fn pinned_binary(ms_path: Option<std::ffi::OsString>, binary_name: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(ms_path?).join("bin").join(binary_name);
+    path.exists().then_some(path)
+}
+
+fn resolve_binary(binary_name: &str) -> Result<PathBuf> {
     let cwd = std::env::current_dir()?;
 
     let constraint = detect_constraint(&cwd)?
@@ -115,11 +135,7 @@ pub fn exec_shim(binary_name: &str, args: &[String]) -> Result<()> {
             installation.bin_dir.display()
         );
     }
-
-    use std::os::unix::process::CommandExt;
-    let err = std::process::Command::new(&real_binary).args(args).exec();
-
-    Err(err.into())
+    Ok(real_binary)
 }
 
 const ZSHENV_MARKER: &str = "# phm shims";
@@ -185,4 +201,30 @@ fn find_phm_binary() -> Result<PathBuf> {
     }
 
     std::env::current_exe().context("could not determine phm binary path")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_binary_is_used_only_when_the_pin_resolves() {
+        let ms = std::env::temp_dir().join(format!("phm-pin-test-{}", std::process::id()));
+        let bin = ms.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let ms_os = Some(ms.clone().into_os_string());
+
+        assert_eq!(pinned_binary(None, "php"), None);
+        assert_eq!(pinned_binary(ms_os.clone(), "php"), None);
+
+        let real = ms.join("real-php");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, bin.join("php")).unwrap();
+        assert_eq!(pinned_binary(ms_os.clone(), "php"), Some(bin.join("php")));
+
+        std::fs::remove_file(&real).unwrap();
+        assert_eq!(pinned_binary(ms_os, "php"), None);
+
+        std::fs::remove_dir_all(&ms).unwrap();
+    }
 }
