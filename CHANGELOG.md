@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1] - 2026-12-16
+
+### Fixed
+
+- `phm use <version>` was ignored in zsh and bash until `rehash`: the shell had already cached `php` as the shim, and the shim resolved from the working directory. The shim now honours the shell's explicit pin
+
 ## [0.3.0] - 2026-12-10
 
 ### Changed
